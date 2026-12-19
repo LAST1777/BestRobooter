@@ -97,3 +97,8 @@ nav svg{width:21px;height:21px}
  #message{font-size:.86rem}
  .shortcuts{padding-inline:16px}
 }
+dialog:not([open]){display:none}
+dialog[open]{position:fixed;inset:0;z-index:10;max-height:85vh;overflow:auto;box-shadow:0 0 0 100vmax #102e366b}
+#coverage,#driveHint{font-size:.9rem}
+#retrySettings,#settingsReport{background:#dceee8}
+#motorControls select{width:50%}

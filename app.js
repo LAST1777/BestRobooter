@@ -9,7 +9,7 @@ const batteryService='0000180f-0000-1000-8000-00805f9b34fb';
 const batteryLevel='00002a19-0000-1000-8000-00805f9b34fb';
 let session=null, report=null, pending=null, toastTimer;
 const pages=['accueil','reglages','infos'];
-const sections=['conduite','eclairage','sons','general'];
+const sections=['conduite','eclairage','sons','general','moteur'];
 function navigate() {
   const name=window.location?.hash.slice(1);
   const page=sections.includes(name)?'reglages':pages.includes(name)?name:'accueil';
@@ -20,6 +20,7 @@ function navigate() {
   if (sections.includes(name)) {
     for (const id of sections) $(id).open=id===name;
   }
+  if (page==='reglages' && session?.queries) refreshSettings(session);
   window.scrollTo?.(0,0);
 }
 window.addEventListener('hashchange',navigate);
@@ -42,10 +43,18 @@ function log(s,text) {
 }
 function diagnostic() {
   const s=report;
-  const lines=['Mon Robooter v5 · BLE '+(navigator.bluetooth?.requestDevice?'disponible':'indisponible')];
+  const lines=['Mon Robooter v6 · BLE '+(navigator.bluetooth?.requestDevice?'disponible':'indisponible')];
   if (s) lines.push(...s.history,'Envois '+s.sent+' · Notifications '+s.received+' · Messages '+s.frames,
     'Rejets '+JSON.stringify(s.rejected),'En-têtes reçus (nœud/commande/taille × nombre)',
     ...Object.entries(s.headers).slice(0,40).map(([k,v])=>k+' × '+v));
+  if (s?.queries) {
+    lines.push('Réglages · '+(block(s)||'prêt'),profile(s).hint);
+    for (const k of settingsKeys) {
+      const p=read(s,k);
+      if (s.queries[k]) lines.push(k+' · '+(!p?'en attente':!s.data[k].matched?'adresse inattendue':
+        ['model','pack','profile'].includes(k)?'reçu ('+p.length+')':p.join(',')));
+    }
+  }
   if (document.activeElement!==$('log')) $('log').value=lines.join('\n');
 }
 $('copy').onclick=async()=>{
@@ -66,7 +75,7 @@ function end(s,message) {
   clearInterval(s.timer);
   clearTimeout(s.deadline);
   pending=null;
-  if ($('dialog').open) $('dialog').close();
+  closeConfirmation();
   s.device?.removeEventListener('gattserverdisconnected',s.lost);
   for (const [c,listener] of s.listeners) c.removeEventListener('characteristicvaluechanged',listener);
   try { s.device?.gatt?.disconnect(); } catch {}
@@ -234,7 +243,22 @@ document.addEventListener('visibilitychange',()=>{
   if (document.hidden && session?.device) end(session,'Page en arrière-plan. Reconnecte le fauteuil.');
 });
 
-const polls={motor:550,head:1150,battery:4000,error:9000,pack:20000,profile:20000,panel:60000,model:60000,lights:30000,options:60000,audio:30000};
+const polls={motor:550,head:1150,battery:4000,error:9000,pack:20000,profile:20000,panel:60000,model:60000,lights:30000,options:60000,audio:30000,language:45000,standby:45000,switches:30000,drive:12000,controller:60000};
+const settingsKeys=['audio','lights','language','standby','switches','drive','options','pack','profile','panel','model'];
+function refreshSettings(s) {
+  if (!s?.queries || s.change || pending) return;
+  const now=clock();
+  settingsKeys.filter(k=>s.queries[k]).forEach((k,i)=>s.due[k]=Math.min(s.due[k],now+i*145));
+}
+$('retrySettings').onclick=()=>{refreshSettings(session);notify('Relecture des réglages demandée.');};
+$('settingsReport').onclick=()=>{
+  window.location.hash='infos';
+  $('diagnostic').open=true;
+  setTimeout(()=>$('diagnostic').scrollIntoView({block:'center'}),120);
+};
+for (const id of sections) $(id).addEventListener('toggle',()=>{
+  if ($(id).open) refreshSettings(session);
+});
 function schedule(s) {
   const now=clock();
   Object.keys(s.queries).forEach((key,i)=>s.due[key]=now+i*90);
@@ -292,12 +316,21 @@ function receive(s,node,cmd,p) {
   s.data[key]={p,time:now,matched:q.node===node};
   if (['head','battery','motor'].includes(key)) s.lastData=now;
   const change=s.change;
-  if (change?.key===key && change.readAt && q.node===node && change.check(p)) {
-    s.change=null;
-    notify('Réglage relu et confirmé par le fauteuil.');
-    log(s,'Relecture confirmée · '+key);
+  if (change?.key==='drive' && !change.sent && change.probe && key==='drive') {
+    if (!driveValid(p) || node!==MASTER || p.join(',')!==change.before)
+      return finishChange(s,'Paramètres moteur modifiés ou inconnus. Envoi annulé.');
+    change.verified=now;
   }
-  if (pending && block(s)) cancelPending();
+  const lampConfirmed=change?.cmd===48 && key==='head' && !read(s,'lights') &&
+    ((p[0]&8)?1:2)===change.payload[0];
+  if (change?.readAt && q.node===node && (lampConfirmed || (change.key===key && change.check(p)))) {
+    s.change=null;
+    if (key==='drive') s.due[s.type===9?'pack':'profile']=now;
+    if (change.modeBase) s.due.drive=now;
+    notify('Réglage relu et confirmé par le fauteuil.');
+    log(s,'Relecture confirmée · '+change.key);
+  }
+  if (pending && block(s,pending.key)) cancelPending();
 }
 function finishChange(s,message) {
   s.change=null;
@@ -323,12 +356,20 @@ async function tick(s) {
       s.beat=now+PERIOD;
       packet=frame(HEAD,3,[Math.floor(Math.random()*255)]);
     } else if (c && !c.sent) {
-      if (block(s) || now-c.created>1200 || c.before!==fingerprint(s,c.key) ||
+      if (block(s,c.key) || now-c.created>1800 || c.before!==fingerprint(s,c.key) ||
           (c.cmd===59 && c.payload[0]===9 && profile(s).base!==c.modeBase))
         return finishChange(s,'État modifié. Réglage annulé.');
-      c.sent=now;
-      packet=frame(c.node,c.cmd,c.payload);
-      log(s,'Réglage demandé · '+c.key);
+      if (c.key==='drive' && !c.verified) {
+        if (c.probe) return;
+        c.probe=now;
+        packet=frame(MASTER,s.queries.drive.cmd);
+      } else {
+        if (c.key==='drive' && (now-c.verified>400 || !driveValid(c.payload)))
+          return finishChange(s,'Vérification moteur expirée. Envoi annulé.');
+        c.sent=now;
+        packet=frame(c.node,c.cmd,c.payload);
+        log(s,'Réglage demandé · '+c.key);
+      }
     } else if (c?.sent && now-c.sent>4000) {
       return finishChange(s,'Réglage non confirmé. Vérifie le fauteuil avant de repartir.');
     } else {
@@ -342,7 +383,7 @@ async function tick(s) {
       }
       if (!key) return;
       const q=s.queries[key];
-      s.due[key]=polls[key] ? now+polls[key] : Infinity;
+      s.due[key]=now+(settingsKeys.includes(key) && !read(s,key) ? 4500 : polls[key]||60000);
       packet=frame(q.node,q.cmd,q.args);
     }
   }
@@ -371,42 +412,59 @@ function read(s,key) {
   const lifetime={motor:1800,head:3400,battery:9500,error:18000}[key]||120000;
   return row && clock()-row.time<lifetime ? row.p : null;
 }
-function block(s) {
+function block(s,key) {
   if (!s?.queries || !valid(s)) return 'Connecte le fauteuil pour lire les niveaux.';
   if (!s.modern || ![8,9].includes(s.type)) return 'Lecture seule pour cette version du fauteuil.';
   const h=read(s,'head'),m=read(s,'motor'),b=read(s,'battery');
-  if (!h || !m || !b) return 'Réglages en attente de mesures récentes du fauteuil, du moteur et de la batterie.';
-  if (!s.matched || !['head','motor','battery'].every(k=>s.data[k].matched))
+  const accessory=['lights','audio','language','standby'].includes(key);
+  if (!h || !m || (!b && !accessory)) return 'Mesure manquante · '+(!h?'commande du fauteuil':!m?'moteur':'batterie')+'.';
+  if (!s.matched || !(accessory?['head','motor']:['head','motor','battery']).every(k=>s.data[k].matched))
     return 'Lecture seule. Adresse de réponse inattendue.';
   if (!(h[0]&1)) return 'Allume le fauteuil avant de le régler.';
   if (h[1]&2 || h[2]&128) return 'Fauteuil ou Bluetooth verrouillé.';
   if (h[0]&2) return 'Freins débrayés. Réglages indisponibles.';
   if (h[1]&1) return 'Télécommande active.';
-  if ((m[0]&16) || (b[1]&1)) return 'Réglages indisponibles pendant la charge.';
-  if ((h[0]&16) || (h[2]&7) || (h[1]&32) || m[2] || m[3] || (m[0]&8) || (b[1]&6) || !b[2] || s.data.error?.p[0])
+  if (!accessory && ((m[0]&16) || (b[1]&1))) return 'Réglages indisponibles pendant la charge.';
+  if ((h[0]&16) || (h[2]&7) || (h[1]&32) || m[2] || m[3] || (m[0]&8) || (b && ((b[1]&6) || !b[2])) || read(s,'error')?.[0])
     return 'Vérifie les alertes et la batterie sur le fauteuil.';
-  if (m[4]>4) return 'Niveau de vitesse non reconnu.';
+  if (!accessory && m[4]>4) return 'Niveau de vitesse non reconnu.';
   if (!s.stopped || clock()-s.stopped<1000 || s.data.motor.time-s.stopped<450)
     return 'Attends l’arrêt complet du fauteuil.';
-  if (!$('dialog').showModal) return 'Lecture seule. Confirmation indisponible sur ce navigateur.';
+  if (key==='drive' && (!driveValid(read(s,key)) || (h[1]&16) || !read(s,'error')))
+    return 'Paramètres moteur incomplets, limitation active ou contrôle des défauts en attente.';
   return '';
 }
 function fingerprint(s,key) {
   const p=read(s,key);
+  if (!p && key==='lights' && read(s,'head') && s.data.head.matched)
+    return 'head-'+(s.data.head.p[0]&8);
   if (!p || !s.data[key].matched) return '';
   return key==='motor' ? String(p[4]) : p.join(',');
 }
 function ask(label,key,cmd,payload,check) {
   const s=session;
-  if (block(s) || s.change || pending || !fingerprint(s,key)) return;
+  if (block(s,key) || s.change || pending || !fingerprint(s,key)) return;
   const q=s.queries[key];
   pending={s,key,node:q.node,cmd,payload,check,before:fingerprint(s,key),opened:clock()};
   show('change',label);
-  $('dialog').showModal();
+  if ($('dialog').showModal) $('dialog').showModal();
+  else {
+    $('dialog').setAttribute('open','');
+    document.querySelector('main').inert=true;
+    $('cancel').focus();
+  }
+}
+function closeConfirmation() {
+  const box=$('dialog');
+  if (box.open && box.close) box.close();
+  else if (!box.showModal) {
+    box.removeAttribute('open');
+    document.querySelector('main').inert=false;
+  }
 }
 function cancelPending() {
   pending=null;
-  if ($('dialog').open) $('dialog').close();
+  closeConfirmation();
   render();
 }
 $('cancel').onclick=cancelPending;
@@ -414,7 +472,7 @@ $('dialog').oncancel=cancelPending;
 $('confirm').onclick=()=>{
   const c=pending;
   cancelPending();
-  if (!c || session!==c.s || block(session) || c.before!==fingerprint(session,c.key) || clock()-c.opened>30000)
+  if (!c || session!==c.s || block(session,c.key) || c.before!==fingerprint(session,c.key) || clock()-c.opened>30000)
     return notify('État modifié. Sélectionne à nouveau le réglage.');
   session.change={...c,created:clock()};
   render();
@@ -443,13 +501,13 @@ function profile(s) {
       !s.data.panel.matched || !s.data.model.matched || !s.data[key].matched)
     return {...unknown,hint:'En attente du modèle, de la version et du profil du fauteuil.'};
   if (panel[1]*10+(panel[2]>>1)<29)
-    return {...unknown,hint:'Cette version nécessite les réglages moteur de l’application Robooter.'};
+    return {...unknown,hint:'Profil automatique incompatible avec cette version. Les réglages individuels sont dans Paramètres moteur.'};
   const prefix=String.fromCharCode(...model);
   if (!/^[A-Z][A-Z0-9]{2}$/.test(prefix) || (prefix==='B05' && ![10,12].includes(info[7])))
     return {...unknown,hint:'Variante du fauteuil non identifiée.'};
   const base=prefix==='B06' || (prefix==='B05' && info[7]===12) ? 5 : 1;
   if (current!==0 && !(current>=base && current<base+4))
-    return {...unknown,hint:'Profil incompatible avec le modèle annoncé. Utilise Robooter.'};
+    return {...unknown,hint:'Le profil reçu ne correspond pas au modèle annoncé.'};
   return {key,base,active,hint:active<0?'Profil personnalisé. Choisis un mode à l’arrêt.':'Mode actuel · '+modeNames[active]};
 }
 modeNames.forEach((name,i)=>{
@@ -481,23 +539,24 @@ function field(group,title,key,options,get,build) {
   text.textContent=title;
   const input=document.createElement(options?'select':'input');
   if (options) {
-    input.add(new Option('Indisponible',''));
+    input.add(new Option('En attente',''));
     input.options[0].disabled=true;
     for (const [value,name] of Object.entries(options)) input.add(new Option(name,value));
   } else input.type='color';
   label.append(text,input);
   $(group).append(label);
   const current=s=>{
-    const p=read(s,key);
+    const p=read(s,key) || (key==='lights' && read(s,'head') ? [(s.data.head.p[0]&8)?1:2] : null);
     if (!p) return '';
     const v=get(p);
-    if (v==null || (options && !Object.hasOwn(options,v))) return '';
+    if (v==null || (options && !Object.prototype.hasOwnProperty.call(options,v))) return '';
     return String(v);
   };
   input.onchange=()=>{
     const s=session, prior=current(s), value=input.value;
     input.value=prior;
-    if (!prior || value===prior || block(s) || s.change || (options && !Object.hasOwn(options,value))) return;
+    if (!prior || value===prior || block(s,key) || s.change || (options && !Object.prototype.hasOwnProperty.call(options,value))) return;
+    if (key==='lights' && !read(s,key) && title!=='Feux') return;
     const [cmd,payload,check]=build(options?Number(value):value,read(s,key));
     const warning=key==='audio' && payload[1]===0 && read(s,key)[1]===1
       ? ' Tu risques de ne plus entendre les avertissements du fauteuil.' : '';
@@ -505,7 +564,12 @@ function field(group,title,key,options,get,build) {
   };
   fields.push((s,disabled)=>{
     const value=current(s);
-    input.disabled=disabled || !value || !fingerprint(s,key);
+    const issue=block(s,key);
+    input.disabled=!!s?.change || !!issue || !value || !fingerprint(s,key);
+    if (options && !value) {
+      const cause=!s?.queries?'Déconnecté':!s.queries[key]?'Non pris en charge':!read(s,key)?'En attente':key==='lights' && !colorful(read(s,key))?'LED sans couleur':'Valeur inconnue';
+      if (input.options[0].text!==cause) input.options[0].text=cause;
+    }
     if (options) {
       if (input.value!==value) input.value=value;
     } else {
@@ -518,7 +582,7 @@ const plain=(cmd,index=0)=>v=>[cmd,[v],p=>p[index]===v];
 for (const group of ['quickLight','lightControls']) {
   field(group,'Feux','lights',{1:'Allumés',2:'Éteints'},p=>p[0],plain(48));
 }
-const colorful=p=>(read(session,'options')?.[0]&4) && p[1]<=2;
+const colorful=p=>p?.length>=5 && (read(session,'options')?.[0]&4) && p[1]<=2;
 const rgb=p=>'#'+p.slice(2,5).map(n=>n.toString(16).padStart(2,'0')).join('');
 function colorChange(data) {
   return [105,data,p=>data.every((v,i)=>v===p[i+1])];
@@ -549,6 +613,27 @@ field('prefs','Mémoriser le niveau de vitesse','switches',binary,p=>(p[0]>>1)&1
   v=>[58,[1,v],p=>((p[0]>>1)&1)===v]);
 field('prefs','Allumage à distance','switches',{0:'Désactivé',1:'Autorisé'},p=>(p[0]>>2)&1,
   v=>[58,[2,v],p=>((p[0]>>2)&1)===v]);
+
+// HubMotorParmActivity, DriveParamAnalyzer and PostActionSetParamHubMotorBbrlV2.
+// Only expose the four user speed levels. Keep compensation and calibration intact.
+const motorLevels=[
+  [0,'Limite de vitesse',[70,75,80,85]],
+  [5,'Vitesse en virage',[7,8,9,10,11,12]],
+  [3,'Accélération',[1,2,3,4,5,6]],
+  [4,'Décélération',[1,2,3,4,5,6]]
+];
+function driveValid(p) {
+  return p?.length===7 && p[6]<=2 && p[2]<=10 && [80,85].includes(p[1]) &&
+    motorLevels.every(([i,,values])=>values.includes(p[i]));
+}
+for (const [index,title,values] of motorLevels) {
+  const choices=Object.fromEntries(values.map((v,i)=>[v,'Niveau '+(i+1)+' / '+values.length]));
+  field('motorControls',title,'drive',choices,p=>p[index],(v,p)=>{
+    const data=p.slice();
+    data[index]=v;
+    return [100,data,result=>result.length===7 && data.every((n,i)=>n===result[i])];
+  });
+}
 
 function list(id,rows) {
   const el=$(id);
@@ -598,7 +683,11 @@ function render() {
   });
   const active=profile(s).active;
   show('currentMode',active>=0?modeNames[active]:'Voir les modes');
-  show('settingsHint',s?.change?'Vérification en cours…':reason || 'Choisis un réglage puis confirme à l’arrêt.');
+  $('retrySettings').disabled=!s?.queries || !!s.change;
+  const requested=settingsKeys.filter(k=>s?.queries?.[k]);
+  const missing=requested.filter(k=>!read(s,k));
+  show('coverage',requested.length ? (requested.length-missing.length)+' / '+requested.length+' réponses reçues'+(missing.length?' · Nouvelle lecture automatique.':'') : '');
+  show('settingsHint',s?.change?'Vérification en cours…':reason && !block(s,'audio')?'Conduite bloquée. Les réglages de confort restent accessibles.':reason || 'Choisis un réglage puis confirme à l’arrêt.');
   const alert=!!(fault || m?.[2] || m?.[3] || read(s,'error')?.[0] || h?.[0]&18 || h?.[2]&7);
   $('warning').hidden=!alert;
   show('warning',alert?'Vérifie les alertes sur le fauteuil et dans Infos.':'');
@@ -624,11 +713,9 @@ function render() {
     'Code fauteuil':read(s,'error')?.[0]
   });
   const d=read(s,'drive');
-  const index=d?[70,75,80,85,90,95].indexOf(d[0]):-1;
+  show('driveHint',block(s,'drive') || 'Un seul réglage à la fois. Vérifie la réaction du fauteuil avant de reprendre ton trajet.');
   list('drive',{
-    'Limite de vitesse':index>=0?'Niveau '+(index+1)+' / 6':null,
     'Assistance':d?.[1]===80?'Normal':d?.[1]===85?'Renforcé':state(h,3,64,'Renforcé','Normal'),
-    'Accélération':d?.[3], 'Décélération':d?.[4], 'Vitesse en virage':d?.[5],
     'Correction de direction':d?.[2], 'Mode de correction':d?.[6]
   });
   list('versions',{
@@ -643,7 +730,7 @@ function render() {
 }
 setInterval(()=>{
   if (!session) return;
-  if (pending && (block(session) || clock()-pending.opened>30000)) cancelPending();
+  if (pending && (block(session,pending.key) || clock()-pending.opened>30000)) cancelPending();
   render();
 },400);
 render();
