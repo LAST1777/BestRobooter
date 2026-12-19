@@ -1,6 +1,6 @@
 'use strict';
-const cacheName='mon-robooter-v4-'+self.registration.scope;
-const urls=['./','./index.html','./styles.css?v=4','./protocol.js?v=4','./app.js?v=4','./manifest.webmanifest']
+const cacheName='mon-robooter-v5-'+self.registration.scope;
+const urls=['./','./index.html','./styles.css?v=5','./protocol.js?v=5','./app.js?v=5','./manifest.webmanifest']
   .map(path=>new URL(path,self.registration.scope).href);
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(cacheName);
@@ -8,6 +8,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
   await self.skipWaiting();
 })()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
+  await caches.delete('mon-robooter-v4-'+self.registration.scope);
   await caches.delete('mon-robooter-v3-'+self.registration.scope);
   if ((await caches.keys()).includes('mon-robooter-v1')) {
     const old=await caches.open('mon-robooter-v1');

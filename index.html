@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#f3f6f5">
   <title>Mon Robooter · E60 GT</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=4">
-  <script defer src="./protocol.js?v=4"></script>
-  <script defer src="./app.js?v=4"></script>
+  <link rel="stylesheet" href="./styles.css?v=5">
+  <script defer src="./protocol.js?v=5"></script>
+  <script defer src="./app.js?v=5"></script>
 </head>
 <body>
 <main>
@@ -22,76 +22,62 @@
     </button>
     <p id="message" aria-live="polite">À l’arrêt, allume le fauteuil et ferme l’appli Robooter avant de le sélectionner.</p>
   </section>
+  <nav aria-label="Navigation principale">
+    <a href="#accueil" id="nav-accueil" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8v10h-6v-7H9v7H3z"/></svg>Fauteuil</a>
+    <a href="#reglages" id="nav-reglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>Réglages</a>
+    <a href="#infos" id="nav-infos"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg>Infos</a>
+  </nav>
+  <div id="view-accueil" aria-label="Mon fauteuil">
   <div class="grid">
     <section class="energy">
       <div class="row"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="19" height="12" rx="3"/><path d="M23 10v4M5 10v4M9 10v4M13 10v4"/></svg>Batterie</h2><span id="charge">En attente</span></div>
       <div class="soc"><span id="soc">—</span><small> %</small></div>
       <div class="track"><div id="meter"></div></div>
-      <div class="pair">
-        <div>Restants estimés<strong id="left">— km</strong></div>
-        <div>À pleine charge<strong id="full">— km</strong></div>
-      </div>
-      <details id="rangeDetails">
-        <summary>Régler l’autonomie max.</summary>
-        <form id="rangeForm">
-          <label for="km">Distance habituelle à 100 % (km)</label>
-          <div class="row"><input id="km" type="number" inputmode="decimal" min="0.1" max="200" step="0.1" required><button>Enregistrer</button></div>
-          <p id="saved" role="status"></p>
-        </form>
-      </details>
-      <p id="estimate">Indique ton autonomie à pleine charge pour estimer les kilomètres restants.</p>
+      <p id="batteryLabel">En attente du fauteuil</p>
     </section>
     <section class="card">
       <div class="row"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a10 10 0 1 1 18 0H3zM12 15l5-7M5 12h1m6-7v1m6 6h1"/><circle cx="12" cy="15" r="1"/></svg>Vitesse</h2><span id="gearText">Niveau —</span></div>
       <div class="speed"><span id="speed">—</span> <small>km/h</small></div>
       <div id="gears" role="group" aria-label="Niveau de vitesse"></div>
       <p id="guard">Les niveaux seront disponibles après vérification du fauteuil.</p>
-      <div class="pair stats">
-        <div>Trajet actuel<strong id="trip">— km</strong></div>
-        <div>Cumul estimé<strong id="total">— km</strong></div>
-      </div>
-      <p id="distanceNote">Distances estimées pendant la réception des mesures.</p>
-      <details><summary>Gérer les kilomètres</summary>
-        <p>Le cumul additionne les trajets suivis ici et les kilomètres antérieurs que tu renseignes. Les déplacements hors connexion ne sont pas enregistrés.</p>
-        <form id="baseForm">
-          <label for="baseKm">Kilomètres avant le premier suivi</label>
-          <div class="row"><input id="baseKm" type="number" inputmode="decimal" min="0" max="999999" step="0.01" required><button>Valider</button></div>
-        </form>
-        <button id="newTrip">Nouveau trajet</button>
-        <p>Le trajet reprend après reconnexion. Un nouveau trajet conserve le cumul.</p>
-      </details>
     </section>
   </div>
-  <div class="row heading"><h2>Mon fauteuil</h2><button id="refresh" disabled>Relire les données</button></div>
-  <section class="card panels">
-    <details open><summary>Mode de conduite</summary>
-      <div id="modes"></div><p id="modeHint"></p>
-    </details>
-    <details open><summary>État du fauteuil</summary><dl id="status"></dl></details>
-    <details><summary>Éclairage</summary><div id="lightControls"></div>
-      <p>Les LED couleur se règlent ensemble. Le voyant de batterie garde sa propre intensité. Les autres lampes ne sont pas adressables séparément dans le protocole identifié.</p></details>
-    <details><summary>Son et langue</summary><div id="soundControls"></div>
-      <p>Les annonces et les alertes partagent le même volume.</p></details>
-    <details><summary>Préférences du fauteuil</summary><div id="prefs"></div></details>
-    <details><summary>Paramètres de conduite</summary><dl id="drive"></dl>
-      <p>Ces paramètres moteur sont en lecture seule. Les profils prédéfinis se choisissent dans « Mode de conduite ».</p>
-    </details>
-    <details><summary>Historique de batterie</summary>
-      <p>Charge au départ et à l’arrivée pour les cinq premiers trajets renvoyés par le fauteuil. Les données restent en mémoire jusqu’à la déconnexion.</p>
-      <button id="rides" disabled>Lire les trajets</button>
-      <p role="status" id="rideState"></p><dl id="rideList"></dl>
-    </details>
-    <details><summary>Informations techniques</summary><dl id="versions"></dl></details>
+  <section class="card shortcuts">
+    <div id="quickLight"></div>
+    <a class="shortcut" href="#conduite">Mode de conduite <span id="currentMode">—</span></a>
+    <a class="shortcut" href="#eclairage">Éclairage <span>Couleur et effets</span></a>
+    <a class="shortcut" href="#sons">Son <span>Alertes et volume</span></a>
   </section>
-  <p>Les réglages disponibles dépendent des réponses du fauteuil. Pour la télécommande, le verrouillage, les réglages moteur et les mises à jour, utilise <a href="https://robooter.us/pages/app-download" target="_blank" rel="noopener noreferrer">l’application Robooter</a>.</p>
+  <p id="warning" role="alert" hidden></p>
+  </div>
+  <div id="view-reglages" hidden>
+    <h2>Réglages du fauteuil</h2>
+    <p id="settingsHint"></p>
+    <section class="card panels">
+      <details id="conduite" open><summary>Mode de conduite</summary><div id="modes"></div><p id="modeHint"></p></details>
+      <details id="eclairage"><summary>Éclairage</summary><div id="lightControls"></div></details>
+      <details id="sons"><summary>Son</summary><div id="soundControls"></div></details>
+      <details id="general"><summary>Réglages généraux</summary><div id="prefs"></div></details>
+      <details><summary>Paramètres moteur</summary><dl id="drive"></dl>
+        <p>Lecture seule. Utilise Robooter pour modifier les paramètres moteur.</p>
+      </details>
+    </section>
+    <p>Pour la télécommande, le verrouillage, les freins et les mises à jour, ouvre <a href="https://robooter.us/pages/app-download" target="_blank" rel="noopener noreferrer">l’application Robooter</a>.</p>
+  </div>
+  <div id="view-infos" hidden>
+  <div class="row heading"><h2>Informations</h2><button id="refresh" disabled>Relire les données</button></div>
   <section class="card panels">
+    <details open><summary>Batterie</summary><dl id="batteryInfo"></dl></details>
+    <details open><summary>État du fauteuil</summary><dl id="status"></dl></details>
+    <details><summary>Versions et équipement</summary><dl id="versions"></dl></details>
     <details id="diagnostic"><summary>Diagnostic Bluetooth</summary>
       <p>En cas de blocage, copie ce rapport. Il ne contient ni nom Bluetooth ni numéro de série.</p>
       <textarea id="log" rows="9" readonly aria-label="Rapport Bluetooth"></textarea>
       <button id="copy">Copier le diagnostic</button><p id="copied" role="status"></p>
     </details>
   </section>
-  <footer>Mon Robooter · v4 · Données locales</footer>
+  </div>
+  <footer>Mon Robooter · v5 · Données locales</footer>
 </main>
 <div id="notice" role="status" hidden></div>
 <dialog id="dialog" aria-labelledby="question">

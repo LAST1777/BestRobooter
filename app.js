@@ -7,52 +7,23 @@ const show=(id,value)=>{ if ($(id).textContent!==value) $(id).textContent=value;
 const uuid=n=>'6940000'+n+'-b5a3-f393-e0a9-e50e24dcca99';
 const batteryService='0000180f-0000-1000-8000-00805f9b34fb';
 const batteryLevel='00002a19-0000-1000-8000-00805f9b34fb';
-let session=null, report=null, pending=null, toastTimer, maxKm=0;
-const storageKey='monRobooter.e60gt.km';
-const tripKey='monRobooter.e60gt.distances';
-const distances={base:0,total:0,trip:0};
-let savedLocally=true, lastSave=0;
-try {
-  const saved=JSON.parse(localStorage.getItem(tripKey));
-  if (saved && Object.keys(distances).every(k=>Number.isFinite(saved[k]) && saved[k]>=0)
-      && saved.total>=saved.trip) Object.assign(distances,{base:saved.base,total:saved.total,trip:saved.trip});
-} catch { savedLocally=false; }
-function saveKm() {
-  try { localStorage.setItem(tripKey,JSON.stringify(distances)); savedLocally=true; }
-  catch { savedLocally=false; }
-  lastSave=clock();
+let session=null, report=null, pending=null, toastTimer;
+const pages=['accueil','reglages','infos'];
+const sections=['conduite','eclairage','sons','general'];
+function navigate() {
+  const name=window.location?.hash.slice(1);
+  const page=sections.includes(name)?'reglages':pages.includes(name)?name:'accueil';
+  for (const id of pages) {
+    $('view-'+id).hidden=id!==page;
+    $('nav-'+id).setAttribute('aria-current',id===page?'page':'false');
+  }
+  if (sections.includes(name)) {
+    for (const id of sections) $(id).open=id===name;
+  }
+  window.scrollTo?.(0,0);
 }
-$('baseKm').value=distances.base;
-$('baseForm').onsubmit=e=>{
-  e.preventDefault();
-  const n=Number($('baseKm').value);
-  if (!Number.isFinite(n) || n<0 || n>999999) return;
-  distances.base=n;
-  saveKm(); render();
-  notify(savedLocally?'Kilométrage antérieur enregistré.':'Stockage local indisponible.');
-};
-$('newTrip').onclick=()=>{
-  if (!window.confirm('Remettre le trajet à zéro et conserver le cumul ?')) return;
-  distances.trip=0;
-  if (session) session.resetAt=clock();
-  saveKm(); render();
-};
-try { maxKm=Number(localStorage.getItem(storageKey)); } catch {}
-if (!(maxKm>0 && maxKm<=200)) maxKm=0;
-$('km').value=maxKm || '';
-$('rangeForm').onsubmit=e=>{
-  e.preventDefault();
-  const n=Number($('km').value);
-  if (!(n>0 && n<=200)) return;
-  maxKm=n;
-  try {
-    localStorage.setItem(storageKey,String(n));
-    show('saved','Enregistré sur cet appareil.');
-    $('rangeDetails').open=false;
-    notify('Autonomie enregistrée sur cet appareil.');
-  } catch { show('saved','Enregistré pour cette session seulement.'); }
-  render();
-};
+window.addEventListener('hashchange',navigate);
+navigate();
 function notify(message) {
   show('notice',message);
   $('notice').hidden=false;
@@ -71,7 +42,7 @@ function log(s,text) {
 }
 function diagnostic() {
   const s=report;
-  const lines=['Mon Robooter v4 · BLE '+(navigator.bluetooth?.requestDevice?'disponible':'indisponible')];
+  const lines=['Mon Robooter v5 · BLE '+(navigator.bluetooth?.requestDevice?'disponible':'indisponible')];
   if (s) lines.push(...s.history,'Envois '+s.sent+' · Notifications '+s.received+' · Messages '+s.frames,
     'Rejets '+JSON.stringify(s.rejected),'En-têtes reçus (nœud/commande/taille × nombre)',
     ...Object.entries(s.headers).slice(0,40).map(([k,v])=>k+' × '+v));
@@ -91,7 +62,6 @@ $('copy').onclick=async()=>{
 function valid(s) { return s===session && !!s.device?.gatt?.connected; }
 function end(s,message) {
   if (!s || session!==s) return;
-  saveKm();
   session=null;
   clearInterval(s.timer);
   clearTimeout(s.deadline);
@@ -269,32 +239,6 @@ function schedule(s) {
   const now=clock();
   Object.keys(s.queries).forEach((key,i)=>s.due[key]=now+i*90);
 }
-// RcvActionReportFaultV2 · only read the list and the requested reports.
-// The list starts with a reserved four-byte field. Never retain identifiers in the log.
-$('rides').onclick=()=>{
-  const s=session;
-  if (!s?.modern || !valid(s) || s.rides?.loading || s.change) return;
-  s.rides={loading:true,rows:{},next:[0,18],deadline:clock()+4000};
-  render();
-};
-function receiveRide(s,p) {
-  const r=s.rides;
-  if (!r?.loading || r.next) return;
-  if (p[0]===18 && !r.ids && p.length>=2 && (p.length-2)%4===0) {
-    r.ids=[];
-    for (let i=6;i+3<p.length && r.ids.length<5;i+=4) r.ids.push(p.slice(i,i+4));
-  } else if (p[0]===22 && r.ids && p.length>=40) {
-    const label='Trajet '+(Object.keys(r.rows).length+1);
-    r.rows[label]=p[31]<=100 && p[32]<=100 ? p[31]+' % → '+p[32]+' %' : 'Indisponible';
-  } else return;
-  if (r.ids.length) {
-    r.next=[19,2,...r.ids.shift()];
-    r.deadline=clock()+4000;
-  } else {
-    r.loading=false;
-    r.message=Object.keys(r.rows).length?'':'Aucun trajet enregistré.';
-  }
-}
 function receive(s,node,cmd,p) {
   if (!valid(s) || s.limited) return;
   const now=clock(), header=[node,cmd,p.length].join('/');
@@ -321,7 +265,6 @@ function receive(s,node,cmd,p) {
     return;
   }
   if (!s.queries || cmd===3) return;
-  if (cmd===60 && node===HEAD) return receiveRide(s,p);
   const key=Object.keys(s.queries).find(k=>{
     const q=s.queries[k];
     return q.cmd===cmd && (q.node===node || (cmd!==4 && cmd!==59 && cmd!==13));
@@ -343,12 +286,6 @@ function receive(s,node,cmd,p) {
   const prev=s.data[key];
   if (key==='motor') {
     const dt=prev ? now-prev.time : Infinity;
-    if (dt<1800 && node===MASTER && prev.matched && p[5]+prev.p[5]>0) {
-      const km=(p[5]+prev.p[5])*dt/72000000;
-      distances.total+=km;
-      if (!s.resetAt || prev.time>=s.resetAt) distances.trip+=km;
-      if (now-lastSave>=2000) saveKm();
-    }
     if (p[5]!==0) s.stopped=0;
     else if (!s.stopped || dt>=1800) s.stopped=now;
   }
@@ -382,11 +319,6 @@ async function tick(s) {
   } else {
     if (now-s.lastData>10500) return end(s,'Mesures Robooter interrompues. Reconnecte le fauteuil et consulte le diagnostic.');
     const c=s.change;
-    const rides=s.rides;
-    if (rides?.loading && now>rides.deadline) {
-      rides.loading=false;
-      rides.message='Lecture interrompue ou historique indisponible sur ce modèle.';
-    }
     if (now>=s.beat) {
       s.beat=now+PERIOD;
       packet=frame(HEAD,3,[Math.floor(Math.random()*255)]);
@@ -399,9 +331,6 @@ async function tick(s) {
       log(s,'Réglage demandé · '+c.key);
     } else if (c?.sent && now-c.sent>4000) {
       return finishChange(s,'Réglage non confirmé. Vérifie le fauteuil avant de repartir.');
-    } else if (!c && rides?.loading && rides.next) {
-      packet=frame(HEAD,60,rides.next);
-      rides.next=null;
     } else {
       let key;
       if (c?.sent && now-c.sent>300 && (!c.readAt || now-c.readAt>950)) {
@@ -445,7 +374,6 @@ function read(s,key) {
 function block(s) {
   if (!s?.queries || !valid(s)) return 'Connecte le fauteuil pour lire les niveaux.';
   if (!s.modern || ![8,9].includes(s.type)) return 'Lecture seule pour cette version du fauteuil.';
-  if (s.rides?.loading) return 'Lecture des trajets en cours…';
   const h=read(s,'head'),m=read(s,'motor'),b=read(s,'battery');
   if (!h || !m || !b) return 'Réglages en attente de mesures récentes du fauteuil, du moteur et de la batterie.';
   if (!s.matched || !['head','motor','battery'].every(k=>s.data[k].matched))
@@ -587,7 +515,9 @@ function field(group,title,key,options,get,build) {
   });
 }
 const plain=(cmd,index=0)=>v=>[cmd,[v],p=>p[index]===v];
-field('lightControls','Groupe de LED','lights',{1:'Allumées',2:'Éteintes'},p=>p[0],plain(48));
+for (const group of ['quickLight','lightControls']) {
+  field(group,'Feux','lights',{1:'Allumés',2:'Éteints'},p=>p[0],plain(48));
+}
 const colorful=p=>(read(session,'options')?.[0]&4) && p[1]<=2;
 const rgb=p=>'#'+p.slice(2,5).map(n=>n.toString(16).padStart(2,'0')).join('');
 function colorChange(data) {
@@ -597,11 +527,6 @@ field('lightControls','Effet lumineux','lights',choices(['Fixe','Défilement','P
   p=>colorful(p)?p[1]:null,(v,p)=>colorChange([v,...p.slice(2,5)]));
 field('lightControls','Couleur','lights',null,p=>colorful(p)?rgb(p):null,
   (v,p)=>colorChange([p[1],...v.slice(1).match(/../g).map(x=>parseInt(x,16))]));
-const power=p=>Math.max(...p.slice(2,5));
-const levels=Object.fromEntries(Array.from({length:10},(_,i)=>[(i+1)*10,(i+1)*10+' %']));
-field('lightControls','Intensité des LED couleur','lights',levels,
-  p=>colorful(p) && power(p)?Math.max(1,Math.round(power(p)/25.5))*10:null,
-  (v,p)=>colorChange([p[1],...p.slice(2,5).map(x=>Math.round(x/power(p)*255*v/100))]));
 field('lightControls','Voyant de batterie','pack',{0:'0 %',25:'25 %',50:'50 %',75:'75 %',100:'100 %'},
   p=>p[1],v=>[59,[0,v],p=>p[1]===v]);
 function audioValid(p) { return p[0]<=1 && p[1]<=1 && [80,90,100].includes(p[2]); }
@@ -615,13 +540,15 @@ function audioField(title,index,values) {
 audioField('Annonces vocales',0,binary);
 audioField('Volume commun',2,{80:'Bas',90:'Moyen',100:'Fort'});
 audioField('Alertes sonores',1,binary);
-field('soundControls','Langue du fauteuil','language',
+field('prefs','Langue du fauteuil','language',
   choices(['Anglais','Français','Italien','Espagnol','Coréen','Japonais','Allemand','Portugais','Russe','Chinois']),
   p=>p[0],plain(107));
 field('prefs','Mise en veille','standby',choices(['Jamais','10 min','20 min','30 min','40 min','50 min','60 min']),
   p=>p[0],plain(108));
 field('prefs','Mémoriser le niveau de vitesse','switches',binary,p=>(p[0]>>1)&1,
   v=>[58,[1,v],p=>((p[0]>>1)&1)===v]);
+field('prefs','Allumage à distance','switches',{0:'Désactivé',1:'Autorisé'},p=>(p[0]>>2)&1,
+  v=>[58,[2,v],p=>((p[0]>>2)&1)===v]);
 
 function list(id,rows) {
   const el=$(id);
@@ -651,24 +578,30 @@ function render() {
   const state=(p,i,mask,on='Oui',off='Non')=>p ? (p[i]&mask?on:off) : null;
   if (s?.queries) {
     if (h && m && b) status('En ligne','live','Mesures reçues du fauteuil. Garde cette page au premier plan.');
-    else if (h || m || b) status('Accès partiel','busy','Certaines mesures manquent. Utilise « Relire les données » ou consulte le diagnostic.');
+    else if (h || m || b) status('Accès partiel','busy','Certaines mesures manquent. Dans Infos, utilise « Relire les données » ou consulte le diagnostic.');
     else status('Lecture','busy','Session ouverte. En attente des mesures…');
   }
   $('refresh').disabled=s?.limited ? !s.readBasic || !!s.reading : !s?.queries || !!s.change;
-  $('rides').disabled=!s?.modern || !h || !!s.change || !!s.rides?.loading;
-  show('rideState',s?.rides?.loading?'Lecture en cours…':s?.rides?.message || '');
-  list('rideList',s?.rides?.rows || {});
   show('soc',String(level??'—'));
+  show('speed',m?format(m[5]/10):'—');
   $('meter').style.width=(level??0)+'%';
   show('charge',fault?'Erreur batterie':level==null?'En attente':!b?'Bluetooth standard':
     b[1]&1 || (m?.[0]&16)?'En charge':(m?.[0]&8)?'Tension faible':level===100?'Pleine':'Sur batterie');
-  show('full',maxKm?format(maxKm)+' km':'— km');
-  show('left',maxKm && level!=null?'≈ '+format(maxKm*level/100)+' km':'— km');
-  if (maxKm) show('estimate','Estimation proportionnelle à la charge. Le terrain, la température et l’état de la batterie peuvent réduire la distance réelle.');
-  show('speed',m?format(m[5]/10):'—');
-  show('trip','≈ '+format(distances.trip,2)+' km');
-  show('total','≈ '+format(distances.base+distances.total,2)+' km');
-  show('distanceNote',savedLocally?'Suivi local sur ce navigateur pour un fauteuil. '+(distances.base?'Kilométrage antérieur inclus.':'Ajoute tes kilomètres antérieurs pour compléter le cumul.'):'Stockage indisponible. Ces distances seront perdues en fermant la page.');
+  const band=level==null?'En attente du fauteuil':level<25?'Charge faible':level<50?'Charge moyenne':level<75?'Bonne charge':'Charge élevée';
+  show('batteryLabel',fault?'Vérifie la batterie':band);
+  $('meter').style.background=level!=null && level<25?'#ffc372':'';
+  list('batteryInfo',{
+    'Niveau':level==null?null:level+' %',
+    'Charge en cours':b?((b[1]&1 || m?.[0]&16)?'Oui':'Non'):null,
+    'Capacité configurée':pack?.[15] && pack[15]<100 ? pack[15]+' Ah':null,
+    'Tension faible':state(m,0,8)
+  });
+  const active=profile(s).active;
+  show('currentMode',active>=0?modeNames[active]:'Voir les modes');
+  show('settingsHint',s?.change?'Vérification en cours…':reason || 'Choisis un réglage puis confirme à l’arrêt.');
+  const alert=!!(fault || m?.[2] || m?.[3] || read(s,'error')?.[0] || h?.[0]&18 || h?.[2]&7);
+  $('warning').hidden=!alert;
+  show('warning',alert?'Vérifie les alertes sur le fauteuil et dans Infos.':'');
   renderModes(s,disabled);
   show('gearText','Niveau '+(gear==null?'—':gear+1+' / 5'));
   show('guard',s?.change?'Vérification du réglage sur le fauteuil…':reason || 'Sélectionne un niveau puis confirme à l’arrêt.');
