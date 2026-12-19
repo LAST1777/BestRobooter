@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f6f5">
+  <meta name="description" content="Interface compagnon pour votre fauteuil Robooter E60 GT.">
+  <title>Mon Robooter</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#home" aria-label="Mon Robooter, accueil"><span class="brand-mark">R</span><span>mon <b>robooter</b></span></a>
+      <span class="connection-pill"><i id="status-dot"></i><span id="connection-label">Déconnecté</span></span>
+    </header>
+
+    <section class="intro" id="home">
+      <p class="eyebrow">VOTRE FAUTEUIL</p>
+      <h1>Bonjour<span class="accent">.</span></h1>
+      <p class="subhead">Un aperçu clair de votre E60 GT.</p>
+    </section>
+
+    <section class="device-card" aria-label="Connexion au fauteuil">
+      <div class="device-art" aria-hidden="true"><div class="wheel wheel-back"></div><div class="wheel wheel-front"></div><div class="seat"></div><div class="backrest"></div><div class="arm"></div><div class="base"></div></div>
+      <div class="device-copy"><span class="device-tag">ROBOOTER · E60 GT</span><h2 id="device-name">Votre fauteuil</h2><p id="device-state">Connectez-vous pour consulter ses informations.</p></div>
+      <button id="connect" class="primary"><span class="bt-icon">⌁</span> Connecter en Bluetooth</button>
+      <p id="ble-note" class="fineprint">Connexion BLE expérimentale · navigateur compatible requis</p>
+    </section>
+
+    <section class="section-heading"><div><p class="eyebrow">EN UN COUP D’ŒIL</p><h2>État du fauteuil</h2></div><span class="live-label"><i></i> <span id="data-state">En attente</span></span></section>
+    <section class="metrics" aria-label="Informations du fauteuil">
+      <article class="metric"><div class="metric-icon battery-icon">▰</div><p>Batterie</p><strong id="battery">—<small>%</small></strong><div class="meter"><span id="battery-meter"></span></div></article>
+      <article class="metric"><div class="metric-icon distance-icon">↗</div><p>Autonomie estimée</p><strong id="range">—<small> km</small></strong><span class="metric-hint">Donnée du fauteuil</span></article>
+      <article class="metric"><div class="metric-icon speed-icon">⌁</div><p>Vitesse max.</p><strong id="speed">—<small> km/h</small></strong><span class="metric-hint">Réglage actuel</span></article>
+    </section>
+
+    <section class="settings-card">
+      <div class="section-heading compact"><div><p class="eyebrow">PERSONNALISATION</p><h2>Réglages de conduite</h2></div><span class="lock-icon">⌑</span></div>
+      <div class="setting-row"><div><strong>Vitesse maximale</strong><p>Limite de vitesse du fauteuil</p></div><span class="setting-value" id="speed-setting">— km/h</span></div>
+      <div class="setting-row"><div><strong>Profil de conduite</strong><p>Mode enregistré sur le fauteuil</p></div><span class="setting-value" id="profile-setting">—</span></div>
+      <div class="pending-note"><span>i</span><p>Les réglages s’activeront après identification des commandes Bluetooth de votre version du fauteuil.</p></div>
+    </section>
+
+    <details class="tech-card"><summary>Diagnostic de connexion <span>+</span></summary><p class="tech-help">Ces informations nous aideront à identifier le service BLE utilisé par votre E60 GT.</p><div id="services" class="service-list"><span class="empty">Aucun fauteuil connecté.</span></div></details>
+    <footer><span>Interface compagnon en cours de préparation</span><span>Vos données restent sur cet appareil.</span></footer>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

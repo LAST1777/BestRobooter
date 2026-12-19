@@ -1,0 +1,10 @@
+{
+  "name": "Mon Robooter",
+  "short_name": "Robooter",
+  "description": "Interface compagnon pour fauteuil Robooter E60 GT",
+  "lang": "fr",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f5",
+  "theme_color": "#f3f6f5"
+}
