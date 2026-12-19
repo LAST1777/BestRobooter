@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#f3f6f5">
   <title>Mon Robooter · E60 GT</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=3">
-  <script defer src="./protocol.js?v=3"></script>
-  <script defer src="./app.js?v=3"></script>
+  <link rel="stylesheet" href="./styles.css?v=4">
+  <script defer src="./protocol.js?v=4"></script>
+  <script defer src="./app.js?v=4"></script>
 </head>
 <body>
 <main>
@@ -47,20 +47,34 @@
       <div id="gears" role="group" aria-label="Niveau de vitesse"></div>
       <p id="guard">Les niveaux seront disponibles après vérification du fauteuil.</p>
       <div class="pair stats">
-        <div>Trajet estimé<strong id="trip">— km</strong></div>
-        <div>Pointe mesurée<strong id="peak">— km/h</strong></div>
+        <div>Trajet actuel<strong id="trip">— km</strong></div>
+        <div>Cumul estimé<strong id="total">— km</strong></div>
       </div>
-      <p>Depuis la connexion, uniquement pendant la réception des mesures.</p>
+      <p id="distanceNote">Distances estimées pendant la réception des mesures.</p>
+      <details><summary>Gérer les kilomètres</summary>
+        <p>Le cumul additionne les trajets suivis ici et les kilomètres antérieurs que tu renseignes. Les déplacements hors connexion ne sont pas enregistrés.</p>
+        <form id="baseForm">
+          <label for="baseKm">Kilomètres avant le premier suivi</label>
+          <div class="row"><input id="baseKm" type="number" inputmode="decimal" min="0" max="999999" step="0.01" required><button>Valider</button></div>
+        </form>
+        <button id="newTrip">Nouveau trajet</button>
+        <p>Le trajet reprend après reconnexion. Un nouveau trajet conserve le cumul.</p>
+      </details>
     </section>
   </div>
   <div class="row heading"><h2>Mon fauteuil</h2><button id="refresh" disabled>Relire les données</button></div>
   <section class="card panels">
+    <details open><summary>Mode de conduite</summary>
+      <div id="modes"></div><p id="modeHint"></p>
+    </details>
     <details open><summary>État du fauteuil</summary><dl id="status"></dl></details>
-    <details><summary>Éclairage</summary><div id="lightControls"></div></details>
-    <details><summary>Son et langue</summary><div id="soundControls"></div></details>
+    <details><summary>Éclairage</summary><div id="lightControls"></div>
+      <p>Les LED couleur se règlent ensemble. Le voyant de batterie garde sa propre intensité. Les autres lampes ne sont pas adressables séparément dans le protocole identifié.</p></details>
+    <details><summary>Son et langue</summary><div id="soundControls"></div>
+      <p>Les annonces et les alertes partagent le même volume.</p></details>
     <details><summary>Préférences du fauteuil</summary><div id="prefs"></div></details>
     <details><summary>Paramètres de conduite</summary><dl id="drive"></dl>
-      <p>Valeurs du contrôleur en lecture seule. La limite moteur et le profil de conduite restent gérés par Robooter.</p>
+      <p>Ces paramètres moteur sont en lecture seule. Les profils prédéfinis se choisissent dans « Mode de conduite ».</p>
     </details>
     <details><summary>Historique de batterie</summary>
       <p>Charge au départ et à l’arrivée pour les cinq premiers trajets renvoyés par le fauteuil. Les données restent en mémoire jusqu’à la déconnexion.</p>
@@ -77,7 +91,7 @@
       <button id="copy">Copier le diagnostic</button><p id="copied" role="status"></p>
     </details>
   </section>
-  <footer>Mon Robooter · v3 · Données locales</footer>
+  <footer>Mon Robooter · v4 · Données locales</footer>
 </main>
 <div id="notice" role="status" hidden></div>
 <dialog id="dialog" aria-labelledby="question">

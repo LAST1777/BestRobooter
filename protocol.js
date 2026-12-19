@@ -77,6 +77,8 @@ const Robooter = (() => {
       error:[MASTER,193,193,1]
     };
     if (modern) {
+      table.model=[HEAD,null,13,3];
+      if (type!==9) table.profile=[HEAD,null,59,20,[255,0]];
       table.standby=[HEAD,null,167,1];
       table.switches=[HEAD,null,58,2,[255,0]];
       table.pack=[type===9?HEAD:MASTER,null,59,2,[255,0]];

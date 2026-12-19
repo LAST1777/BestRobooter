@@ -9,6 +9,34 @@ const batteryService='0000180f-0000-1000-8000-00805f9b34fb';
 const batteryLevel='00002a19-0000-1000-8000-00805f9b34fb';
 let session=null, report=null, pending=null, toastTimer, maxKm=0;
 const storageKey='monRobooter.e60gt.km';
+const tripKey='monRobooter.e60gt.distances';
+const distances={base:0,total:0,trip:0};
+let savedLocally=true, lastSave=0;
+try {
+  const saved=JSON.parse(localStorage.getItem(tripKey));
+  if (saved && Object.keys(distances).every(k=>Number.isFinite(saved[k]) && saved[k]>=0)
+      && saved.total>=saved.trip) Object.assign(distances,{base:saved.base,total:saved.total,trip:saved.trip});
+} catch { savedLocally=false; }
+function saveKm() {
+  try { localStorage.setItem(tripKey,JSON.stringify(distances)); savedLocally=true; }
+  catch { savedLocally=false; }
+  lastSave=clock();
+}
+$('baseKm').value=distances.base;
+$('baseForm').onsubmit=e=>{
+  e.preventDefault();
+  const n=Number($('baseKm').value);
+  if (!Number.isFinite(n) || n<0 || n>999999) return;
+  distances.base=n;
+  saveKm(); render();
+  notify(savedLocally?'Kilométrage antérieur enregistré.':'Stockage local indisponible.');
+};
+$('newTrip').onclick=()=>{
+  if (!window.confirm('Remettre le trajet à zéro et conserver le cumul ?')) return;
+  distances.trip=0;
+  if (session) session.resetAt=clock();
+  saveKm(); render();
+};
 try { maxKm=Number(localStorage.getItem(storageKey)); } catch {}
 if (!(maxKm>0 && maxKm<=200)) maxKm=0;
 $('km').value=maxKm || '';
@@ -43,7 +71,7 @@ function log(s,text) {
 }
 function diagnostic() {
   const s=report;
-  const lines=['Mon Robooter v3 · BLE '+(navigator.bluetooth?.requestDevice?'disponible':'indisponible')];
+  const lines=['Mon Robooter v4 · BLE '+(navigator.bluetooth?.requestDevice?'disponible':'indisponible')];
   if (s) lines.push(...s.history,'Envois '+s.sent+' · Notifications '+s.received+' · Messages '+s.frames,
     'Rejets '+JSON.stringify(s.rejected),'En-têtes reçus (nœud/commande/taille × nombre)',
     ...Object.entries(s.headers).slice(0,40).map(([k,v])=>k+' × '+v));
@@ -63,6 +91,7 @@ $('copy').onclick=async()=>{
 function valid(s) { return s===session && !!s.device?.gatt?.connected; }
 function end(s,message) {
   if (!s || session!==s) return;
+  saveKm();
   session=null;
   clearInterval(s.timer);
   clearTimeout(s.deadline);
@@ -202,7 +231,7 @@ $('connect').onclick=async()=>{
   if (!window.isSecureContext || !navigator.bluetooth?.requestDevice)
     return status('Indisponible','busy','Ouvre la page en HTTPS dans un navigateur compatible Web Bluetooth.');
   const s=session=report={start:clock(),sent:0,received:0,frames:0,headers:{},history:[],rejected:{},
-    listeners:[],data:{},due:{},trip:0,peak:0,attempts:0,stopped:0,stage:'la sélection'};
+    listeners:[],data:{},due:{},attempts:0,stopped:0,stage:'la sélection'};
   $('connect').disabled=true;
   show('copied','');
   status('Recherche','busy','Choisis ton E60 GT dans la liste Bluetooth.');
@@ -235,7 +264,7 @@ document.addEventListener('visibilitychange',()=>{
   if (document.hidden && session?.device) end(session,'Page en arrière-plan. Reconnecte le fauteuil.');
 });
 
-const polls={motor:550,head:1150,battery:4000,error:9000};
+const polls={motor:550,head:1150,battery:4000,error:9000,pack:20000,profile:20000,panel:60000,model:60000,lights:30000,options:60000,audio:30000};
 function schedule(s) {
   const now=clock();
   Object.keys(s.queries).forEach((key,i)=>s.due[key]=now+i*90);
@@ -295,25 +324,31 @@ function receive(s,node,cmd,p) {
   if (cmd===60 && node===HEAD) return receiveRide(s,p);
   const key=Object.keys(s.queries).find(k=>{
     const q=s.queries[k];
-    return q.cmd===cmd && (q.node===node || cmd!==4);
+    return q.cmd===cmd && (q.node===node || (cmd!==4 && cmd!==59 && cmd!==13));
   });
   if (!key) return;
   const q=s.queries[key];
+  if (cmd===59 && (p[0]===255 || p.length===2 && p[0]===9)) return;
+  if (key==='model') p=p.slice(0,3);
   if (p.length<q.min || (key==='battery' && p[2]>100)) {
     delete s.data[key];
     if (key==='motor') s.stopped=0;
     s.rejected.valeur=(s.rejected.valeur||0)+1;
     return;
   }
-  if (key==='pack' || key==='switches') {
+  if (key==='pack' || key==='profile' || key==='switches') {
     // These controls share their opcode with the read command. Ignore echoes and acknowledgements.
     if (p[0]===255 || (s.change?.key===key && !s.change.readAt)) return;
   }
   const prev=s.data[key];
   if (key==='motor') {
     const dt=prev ? now-prev.time : Infinity;
-    if (dt<1800) s.trip+=(p[5]+prev.p[5])*dt/72000000;
-    s.peak=Math.max(s.peak,p[5]/10);
+    if (dt<1800 && node===MASTER && prev.matched && p[5]+prev.p[5]>0) {
+      const km=(p[5]+prev.p[5])*dt/72000000;
+      distances.total+=km;
+      if (!s.resetAt || prev.time>=s.resetAt) distances.trip+=km;
+      if (now-lastSave>=2000) saveKm();
+    }
     if (p[5]!==0) s.stopped=0;
     else if (!s.stopped || dt>=1800) s.stopped=now;
   }
@@ -356,7 +391,8 @@ async function tick(s) {
       s.beat=now+PERIOD;
       packet=frame(HEAD,3,[Math.floor(Math.random()*255)]);
     } else if (c && !c.sent) {
-      if (block(s) || now-c.created>1200 || c.before!==fingerprint(s,c.key))
+      if (block(s) || now-c.created>1200 || c.before!==fingerprint(s,c.key) ||
+          (c.cmd===59 && c.payload[0]===9 && profile(s).base!==c.modeBase))
         return finishChange(s,'État modifié. Réglage annulé.');
       c.sent=now;
       packet=frame(c.node,c.cmd,c.payload);
@@ -466,6 +502,48 @@ for (let i=0;i<5;i++) {
   $('gears').append(btn);
 }
 
+// DriveModeActivity.f selects one of two firmware preset banks. Never send
+// the older five-command sequences which replace motor tuning parameters.
+const modeNames=['Intérieur','Standard','Extérieur','Sport'];
+function profile(s) {
+  const key=s?.type===9?'pack':'profile';
+  const info=read(s,key), panel=read(s,'panel'), model=read(s,'model');
+  const current=info?.[19];
+  const active=current>=1 && current<=8 ? (current-1)%4 : -1;
+  const unknown={active,key,base:null};
+  if (!s?.modern || !panel || !model || !info || info.length<20 ||
+      !s.data.panel.matched || !s.data.model.matched || !s.data[key].matched)
+    return {...unknown,hint:'En attente du modèle, de la version et du profil du fauteuil.'};
+  if (panel[1]*10+(panel[2]>>1)<29)
+    return {...unknown,hint:'Cette version nécessite les réglages moteur de l’application Robooter.'};
+  const prefix=String.fromCharCode(...model);
+  if (!/^[A-Z][A-Z0-9]{2}$/.test(prefix) || (prefix==='B05' && ![10,12].includes(info[7])))
+    return {...unknown,hint:'Variante du fauteuil non identifiée.'};
+  const base=prefix==='B06' || (prefix==='B05' && info[7]===12) ? 5 : 1;
+  if (current!==0 && !(current>=base && current<base+4))
+    return {...unknown,hint:'Profil incompatible avec le modèle annoncé. Utilise Robooter.'};
+  return {key,base,active,hint:active<0?'Profil personnalisé. Choisis un mode à l’arrêt.':'Mode actuel · '+modeNames[active]};
+}
+modeNames.forEach((name,i)=>{
+  const btn=document.createElement('button');
+  btn.textContent=name;
+  btn.onclick=()=>{
+    const {base,key,active}=profile(session);
+    if (!base || active===i || pending) return;
+    const value=base+i;
+    ask('Activer le mode '+name+' ? La réponse du fauteuil au joystick peut changer.',key,59,[9,value],p=>p[19]===value);
+    if (pending) pending.modeBase=base;
+  };
+  $('modes').append(btn);
+});
+function renderModes(s,disabled) {
+  const {active,base,hint}=profile(s);
+  Array.from($('modes').children).forEach((btn,i)=>{
+    btn.disabled=disabled || !base || i===active;
+    btn.setAttribute('aria-pressed',String(i===active));
+  });
+  show('modeHint',hint);
+}
 const fields=[];
 const choices=labels=>Object.fromEntries(labels.map((label,i)=>[i,label]));
 const binary=choices(['Désactivé','Activé']);
@@ -493,7 +571,9 @@ function field(group,title,key,options,get,build) {
     input.value=prior;
     if (!prior || value===prior || block(s) || s.change || (options && !Object.hasOwn(options,value))) return;
     const [cmd,payload,check]=build(options?Number(value):value,read(s,key));
-    ask(title+' · '+(options?options[value]:value)+' ?',key,cmd,payload,check);
+    const warning=key==='audio' && payload[1]===0 && read(s,key)[1]===1
+      ? ' Tu risques de ne plus entendre les avertissements du fauteuil.' : '';
+    ask(title+' · '+(options?options[value]:value)+' ?'+warning,key,cmd,payload,check);
   };
   fields.push((s,disabled)=>{
     const value=current(s);
@@ -507,7 +587,7 @@ function field(group,title,key,options,get,build) {
   });
 }
 const plain=(cmd,index=0)=>v=>[cmd,[v],p=>p[index]===v];
-field('lightControls','Feux','lights',{1:'Allumés',2:'Éteints'},p=>p[0],plain(48));
+field('lightControls','Groupe de LED','lights',{1:'Allumées',2:'Éteintes'},p=>p[0],plain(48));
 const colorful=p=>(read(session,'options')?.[0]&4) && p[1]<=2;
 const rgb=p=>'#'+p.slice(2,5).map(n=>n.toString(16).padStart(2,'0')).join('');
 function colorChange(data) {
@@ -517,6 +597,11 @@ field('lightControls','Effet lumineux','lights',choices(['Fixe','Défilement','P
   p=>colorful(p)?p[1]:null,(v,p)=>colorChange([v,...p.slice(2,5)]));
 field('lightControls','Couleur','lights',null,p=>colorful(p)?rgb(p):null,
   (v,p)=>colorChange([p[1],...v.slice(1).match(/../g).map(x=>parseInt(x,16))]));
+const power=p=>Math.max(...p.slice(2,5));
+const levels=Object.fromEntries(Array.from({length:10},(_,i)=>[(i+1)*10,(i+1)*10+' %']));
+field('lightControls','Intensité des LED couleur','lights',levels,
+  p=>colorful(p) && power(p)?Math.max(1,Math.round(power(p)/25.5))*10:null,
+  (v,p)=>colorChange([p[1],...p.slice(2,5).map(x=>Math.round(x/power(p)*255*v/100))]));
 field('lightControls','Voyant de batterie','pack',{0:'0 %',25:'25 %',50:'50 %',75:'75 %',100:'100 %'},
   p=>p[1],v=>[59,[0,v],p=>p[1]===v]);
 function audioValid(p) { return p[0]<=1 && p[1]<=1 && [80,90,100].includes(p[2]); }
@@ -528,7 +613,8 @@ function audioField(title,index,values) {
   });
 }
 audioField('Annonces vocales',0,binary);
-audioField('Volume',2,{80:'Bas',90:'Moyen',100:'Fort'});
+audioField('Volume commun',2,{80:'Bas',90:'Moyen',100:'Fort'});
+audioField('Alertes sonores',1,binary);
 field('soundControls','Langue du fauteuil','language',
   choices(['Anglais','Français','Italien','Espagnol','Coréen','Japonais','Allemand','Portugais','Russe','Chinois']),
   p=>p[0],plain(107));
@@ -580,8 +666,10 @@ function render() {
   show('left',maxKm && level!=null?'≈ '+format(maxKm*level/100)+' km':'— km');
   if (maxKm) show('estimate','Estimation proportionnelle à la charge. Le terrain, la température et l’état de la batterie peuvent réduire la distance réelle.');
   show('speed',m?format(m[5]/10):'—');
-  show('trip',s?.data.motor?'≈ '+format(s.trip,2)+' km':'— km');
-  show('peak',s?.data.motor?format(s.peak)+' km/h':'— km/h');
+  show('trip','≈ '+format(distances.trip,2)+' km');
+  show('total','≈ '+format(distances.base+distances.total,2)+' km');
+  show('distanceNote',savedLocally?'Suivi local sur ce navigateur pour un fauteuil. '+(distances.base?'Kilométrage antérieur inclus.':'Ajoute tes kilomètres antérieurs pour compléter le cumul.'):'Stockage indisponible. Ces distances seront perdues en fermant la page.');
+  renderModes(s,disabled);
   show('gearText','Niveau '+(gear==null?'—':gear+1+' / 5'));
   show('guard',s?.change?'Vérification du réglage sur le fauteuil…':reason || 'Sélectionne un niveau puis confirme à l’arrêt.');
   Array.from($('gears').children).forEach((btn,i)=>{
@@ -606,7 +694,7 @@ function render() {
   const index=d?[70,75,80,85,90,95].indexOf(d[0]):-1;
   list('drive',{
     'Limite de vitesse':index>=0?'Niveau '+(index+1)+' / 6':null,
-    'Profil':d?.[1]===80?'Normal':d?.[1]===85?'Renforcé':state(h,3,64,'Renforcé','Normal'),
+    'Assistance':d?.[1]===80?'Normal':d?.[1]===85?'Renforcé':state(h,3,64,'Renforcé','Normal'),
     'Accélération':d?.[3], 'Décélération':d?.[4], 'Vitesse en virage':d?.[5],
     'Correction de direction':d?.[2], 'Mode de correction':d?.[6]
   });
