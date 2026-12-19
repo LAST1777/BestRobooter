@@ -43,13 +43,21 @@ function log(s,text) {
 }
 function diagnostic() {
   const s=report;
-  const lines=['Mon Robooter v6 · BLE '+(navigator.bluetooth?.requestDevice?'disponible':'indisponible')];
+  const lines=['Mon Robooter v7 · BLE '+(navigator.bluetooth?.requestDevice?'disponible':'indisponible')];
   if (s) lines.push(...s.history,'Envois '+s.sent+' · Notifications '+s.received+' · Messages '+s.frames,
     'Rejets '+JSON.stringify(s.rejected),'En-têtes reçus (nœud/commande/taille × nombre)',
     ...Object.entries(s.headers).slice(0,40).map(([k,v])=>k+' × '+v));
   if (s?.queries) {
     lines.push('Réglages · '+(block(s)||'prêt'),profile(s).hint);
+    const h=read(s,'head'), m=read(s,'motor');
+    if (h) lines.push('Commande · '+h.slice(0,4).join(','),
+      'Verrou fauteuil '+Number(!!(h[1]&2))+' · Verrou Bluetooth '+Number(!!(h[2]&128)));
+    if (m) lines.push('Moteur · '+m.slice(0,6).join(','));
+    lines.push('Défaut fauteuil · '+(read(s,'error')?.[0]??'inconnu'),
+      'Son · '+(block(s,'audio')||'prêt'),'Paramètres moteur · '+(block(s,'drive')||'prêt'));
+    if (s.exceptions) lines.push('Exceptions BLE (code × nombre) · '+JSON.stringify(s.exceptions));
     for (const k of settingsKeys) {
+      if (k==='lights' && noColor(s)) { lines.push('Feux · état lu sur la commande'); continue; }
       const p=read(s,k);
       if (s.queries[k]) lines.push(k+' · '+(!p?'en attente':!s.data[k].matched?'adresse inattendue':
         ['model','pack','profile'].includes(k)?'reçu ('+p.length+')':p.join(',')));
@@ -268,6 +276,11 @@ function receive(s,node,cmd,p) {
   const now=clock(), header=[node,cmd,p.length].join('/');
   s.frames++;
   s.headers[header]=(s.headers[header]||0)+1;
+  if (cmd===255 && p.length===1) {
+    s.exceptions??={};
+    s.exceptions[p[0]]=(s.exceptions[p[0]]||0)+1;
+    return;
+  }
   if (cmd===0 && p.length && s.attempts) {
     const type=p[0], version=(p[1]??0)+'.'+(p[2]??0);
     if (s.queries) {
@@ -314,6 +327,9 @@ function receive(s,node,cmd,p) {
     else if (!s.stopped || dt>=1800) s.stopped=now;
   }
   s.data[key]={p,time:now,matched:q.node===node};
+  // The E60 GT publishes its own status. Avoid duplicating recent reports.
+  if (q.node===node && ['motor','head','error'].includes(key)) s.due[key]=now+polls[key];
+  if (key==='options' && q.node===HEAD) s.due.lights=(p[0]&4)?now:Infinity;
   if (['head','battery','motor'].includes(key)) s.lastData=now;
   const change=s.change;
   if (change?.key==='drive' && !change.sent && change.probe && key==='drive') {
@@ -375,10 +391,11 @@ async function tick(s) {
     } else {
       let key;
       if (c?.sent && now-c.sent>300 && (!c.readAt || now-c.readAt>950)) {
-        key=c.key;
+        key=c.key==='lights' && c.cmd===48 && !read(s,'lights')?'head':c.key;
         c.readAt=now;
       } else {
-        key=Object.keys(s.due).filter(k=>s.due[k]<=now && k!==c?.key)
+        key=Object.keys(s.due).filter(k=>s.due[k]<=now && k!==c?.key &&
+          (k!=='lights' || (read(s,'options') && !noColor(s))))
           .sort((a,b)=>s.due[a]-s.due[b])[0];
       }
       if (!key) return;
@@ -412,6 +429,10 @@ function read(s,key) {
   const lifetime={motor:1800,head:3400,battery:9500,error:18000}[key]||120000;
   return row && clock()-row.time<lifetime ? row.p : null;
 }
+function noColor(s) {
+  const options=read(s,'options');
+  return !!options && s.data.options.matched && !(options[0]&4);
+}
 function block(s,key) {
   if (!s?.queries || !valid(s)) return 'Connecte le fauteuil pour lire les niveaux.';
   if (!s.modern || ![8,9].includes(s.type)) return 'Lecture seule pour cette version du fauteuil.';
@@ -421,7 +442,8 @@ function block(s,key) {
   if (!s.matched || !(accessory?['head','motor']:['head','motor','battery']).every(k=>s.data[k].matched))
     return 'Lecture seule. Adresse de réponse inattendue.';
   if (!(h[0]&1)) return 'Allume le fauteuil avant de le régler.';
-  if (h[1]&2 || h[2]&128) return 'Fauteuil ou Bluetooth verrouillé.';
+  if ((h[1]&2) && !accessory) return 'Verrouillage du fauteuil actif. Déverrouille le fauteuil sur sa commande avant de régler la conduite.';
+  if ((h[2]&128) && !accessory && key!=='head') return 'Verrou Bluetooth actif. Vérifie le réglage dans Réglages généraux.';
   if (h[0]&2) return 'Freins débrayés. Réglages indisponibles.';
   if (h[1]&1) return 'Télécommande active.';
   if (!accessory && ((m[0]&16) || (b[1]&1))) return 'Réglages indisponibles pendant la charge.';
@@ -430,12 +452,15 @@ function block(s,key) {
   if (!accessory && m[4]>4) return 'Niveau de vitesse non reconnu.';
   if (!s.stopped || clock()-s.stopped<1000 || s.data.motor.time-s.stopped<450)
     return 'Attends l’arrêt complet du fauteuil.';
+  if (key==='drive' && read(s,key) && !driveValid(read(s,key)))
+    return 'Format moteur non reconnu. Les réglages individuels restent en lecture seule.';
   if (key==='drive' && (!driveValid(read(s,key)) || (h[1]&16) || !read(s,'error')))
     return 'Paramètres moteur incomplets, limitation active ou contrôle des défauts en attente.';
   return '';
 }
 function fingerprint(s,key) {
   const p=read(s,key);
+  if (key==='head' && p && s.data.head.matched) return 'bluetooth-'+(p[2]&128);
   if (!p && key==='lights' && read(s,'head') && s.data.head.matched)
     return 'head-'+(s.data.head.p[0]&8);
   if (!p || !s.data[key].matched) return '';
@@ -559,10 +584,13 @@ function field(group,title,key,options,get,build) {
     if (key==='lights' && !read(s,key) && title!=='Feux') return;
     const [cmd,payload,check]=build(options?Number(value):value,read(s,key));
     const warning=key==='audio' && payload[1]===0 && read(s,key)[1]===1
-      ? ' Tu risques de ne plus entendre les avertissements du fauteuil.' : '';
+      ? ' Tu risques de ne plus entendre les avertissements du fauteuil.'
+      : key==='head'?' Ce choix modifie le verrouillage Bluetooth du fauteuil. La connexion peut être interrompue.':'';
     ask(title+' · '+(options?options[value]:value)+' ?'+warning,key,cmd,payload,check);
   };
   fields.push((s,disabled)=>{
+    if (key==='lights' && title!=='Feux' && noColor(s)) { label.hidden=true; return; }
+    label.hidden=false;
     const value=current(s);
     const issue=block(s,key);
     input.disabled=!!s?.change || !!issue || !value || !fingerprint(s,key);
@@ -593,12 +621,17 @@ field('lightControls','Couleur','lights',null,p=>colorful(p)?rgb(p):null,
   (v,p)=>colorChange([p[1],...v.slice(1).match(/../g).map(x=>parseInt(x,16))]));
 field('lightControls','Voyant de batterie','pack',{0:'0 %',25:'25 %',50:'50 %',75:'75 %',100:'100 %'},
   p=>p[1],v=>[59,[0,v],p=>p[1]===v]);
-function audioValid(p) { return p[0]<=1 && p[1]<=1 && [80,90,100].includes(p[2]); }
+// AudioSettingActivity interprets 1 as on. The GT reports 2 for off,
+// whereas AudioSettingPresenterImpl sends booleans as 0/1.
+function audioData(p) {
+  if (!p || ![0,1,2].includes(p[0]) || ![0,1,2].includes(p[1]) || ![80,90,100].includes(p[2])) return null;
+  return [Number(p[0]===1),Number(p[1]===1),p[2]];
+}
 function audioField(title,index,values) {
-  field('soundControls',title,'audio',values,p=>audioValid(p)?p[index]:null,(v,p)=>{
-    const data=p.slice(0,3);
+  field('soundControls',title,'audio',values,p=>audioData(p)?.[index],(v,p)=>{
+    const data=audioData(p);
     data[index]=v;
-    return [106,data,result=>data.every((n,i)=>n===result[i])];
+    return [106,data,result=>data.every((n,i)=>n===audioData(result)?.[i])];
   });
 }
 audioField('Annonces vocales',0,binary);
@@ -613,6 +646,9 @@ field('prefs','Mémoriser le niveau de vitesse','switches',binary,p=>(p[0]>>1)&1
   v=>[58,[1,v],p=>((p[0]>>1)&1)===v]);
 field('prefs','Allumage à distance','switches',{0:'Désactivé',1:'Autorisé'},p=>(p[0]>>2)&1,
   v=>[58,[2,v],p=>((p[0]>>2)&1)===v]);
+// DeviceSettingsV2Activity.swBleLock is independent of the chair's drive lock.
+field('prefs','Verrouillage Bluetooth','head',binary,p=>(p[2]>>7)&1,
+  v=>[121,[v],p=>((p[2]>>7)&1)===v]);
 
 // HubMotorParmActivity, DriveParamAnalyzer and PostActionSetParamHubMotorBbrlV2.
 // Only expose the four user speed levels. Keep compensation and calibration intact.
@@ -684,10 +720,12 @@ function render() {
   const active=profile(s).active;
   show('currentMode',active>=0?modeNames[active]:'Voir les modes');
   $('retrySettings').disabled=!s?.queries || !!s.change;
-  const requested=settingsKeys.filter(k=>s?.queries?.[k]);
+  const requested=settingsKeys.filter(k=>s?.queries?.[k] && !(k==='lights' && noColor(s)));
   const missing=requested.filter(k=>!read(s,k));
   show('coverage',requested.length ? (requested.length-missing.length)+' / '+requested.length+' réponses reçues'+(missing.length?' · Nouvelle lecture automatique.':'') : '');
-  show('settingsHint',s?.change?'Vérification en cours…':reason && !block(s,'audio')?'Conduite bloquée. Les réglages de confort restent accessibles.':reason || 'Choisis un réglage puis confirme à l’arrêt.');
+  show('settingsHint',s?.change?'Vérification en cours…':reason && !block(s,'audio')?reason+' Le son et les feux restent accessibles.':reason || 'Choisis un réglage puis confirme à l’arrêt.');
+  show('lockInfo',!h?'':[(h[1]&2)?'Fauteuil verrouillé':'Fauteuil déverrouillé',(h[2]&128)?'Verrou Bluetooth actif':'Verrou Bluetooth inactif'].join(' · '));
+  show('lampInfo',noColor(s)?'Le fauteuil signale des feux sans réglage de couleur. Leur état est lu sur la commande.':'');
   const alert=!!(fault || m?.[2] || m?.[3] || read(s,'error')?.[0] || h?.[0]&18 || h?.[2]&7);
   $('warning').hidden=!alert;
   show('warning',alert?'Vérifie les alertes sur le fauteuil et dans Infos.':'');
@@ -702,7 +740,8 @@ function render() {
   const code=m?m[2]+256*m[3]:null;
   list('status',{
     'Alimentation':state(h,0,1,'Allumé','Éteint'),
-    'Verrouillage':state(h,1,2,'Verrouillé','Déverrouillé'),
+    'Verrouillage du fauteuil':state(h,1,2,'Actif','Inactif'),
+    'Verrouillage Bluetooth':state(h,2,128,'Actif','Inactif'),
     'Freins débrayés':state(h,0,2),
     'Télécommande active':state(h,1,1),
     'Vitesse limitée':state(h,1,16),
@@ -713,11 +752,12 @@ function render() {
     'Code fauteuil':read(s,'error')?.[0]
   });
   const d=read(s,'drive');
-  show('driveHint',block(s,'drive') || 'Un seul réglage à la fois. Vérifie la réaction du fauteuil avant de reprendre ton trajet.');
-  list('drive',{
+  show('driveHint',d && !driveValid(d)?'Ce format moteur ne permet pas de modifier les valeurs individuelles ici. Les profils prédéfinis sont dans Mode de conduite.':block(s,'drive') || 'Un seul réglage à la fois. Vérifie la réaction du fauteuil avant de reprendre ton trajet.');
+  $('motorControls').hidden=!!d && !driveValid(d);
+  list('drive',driveValid(d)?{
     'Assistance':d?.[1]===80?'Normal':d?.[1]===85?'Renforcé':state(h,3,64,'Renforcé','Normal'),
     'Correction de direction':d?.[2], 'Mode de correction':d?.[6]
-  });
+  }:{'État':d?'Format non reconnu':'En attente'});
   list('versions',{
     'Protocole':s?.version,
     'Commande':version(read(s,'panel')),

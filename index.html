@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#f3f6f5">
   <title>Mon Robooter · E60 GT</title>
   <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="stylesheet" href="./styles.css?v=6">
-  <script defer src="./protocol.js?v=6"></script>
-  <script defer src="./app.js?v=6"></script>
+  <link rel="stylesheet" href="./styles.css?v=7">
+  <script defer src="./protocol.js?v=7"></script>
+  <script defer src="./app.js?v=7"></script>
 </head>
 <body>
 <main>
@@ -25,7 +25,7 @@
   <nav aria-label="Navigation principale">
     <a href="#accueil" id="nav-accueil" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8v10h-6v-7H9v7H3z"/></svg>Fauteuil</a>
     <a href="#reglages" id="nav-reglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>Réglages</a>
-    <a href="#infos" id="nav-infos"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-9v.5"/></svg>Infos</a>
+    <a href="#infos" id="nav-infos"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v7m0-9v.5"/></svg>Infos</a>
   </nav>
   <div id="view-accueil" aria-label="Mon fauteuil">
   <div class="grid">
@@ -52,12 +52,12 @@
   </div>
   <div id="view-reglages" hidden>
     <h2>Réglages du fauteuil</h2>
-    <p id="settingsHint" role="status"></p>
+    <p id="lockInfo"></p><p id="settingsHint" role="status"></p>
     <div class="row"><button id="retrySettings">Relire les réglages</button><button id="settingsReport">Diagnostic</button></div>
     <p id="coverage"></p>
     <section class="card panels">
       <details id="conduite" open><summary>Mode de conduite</summary><div id="modes"></div><p id="modeHint"></p></details>
-      <details id="eclairage"><summary>Éclairage</summary><div id="lightControls"></div></details>
+      <details id="eclairage"><summary>Éclairage</summary><p id="lampInfo"></p><div id="lightControls"></div></details>
       <details id="sons"><summary>Son</summary><div id="soundControls"></div></details>
       <details id="general"><summary>Réglages généraux</summary><div id="prefs"></div></details>
       <details id="moteur"><summary>Paramètres moteur</summary>
@@ -79,7 +79,7 @@
     </details>
   </section>
   </div>
-  <footer>Mon Robooter · v6 · Données locales</footer>
+  <footer>Mon Robooter · v7 · Données locales</footer>
 </main>
 <div id="notice" role="status" hidden></div>
 <dialog id="dialog" aria-labelledby="question">
