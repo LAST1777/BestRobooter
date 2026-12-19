@@ -4,49 +4,86 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f3f6f5">
-  <meta name="description" content="Interface compagnon pour votre fauteuil Robooter E60 GT.">
-  <title>Mon Robooter</title>
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css">
+  <title>Mon Robooter · E60 GT</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css?v=3">
+  <script defer src="./protocol.js?v=3"></script>
+  <script defer src="./app.js?v=3"></script>
 </head>
 <body>
-  <main class="shell">
-    <header class="topbar">
-      <a class="brand" href="#home" aria-label="Mon Robooter, accueil"><span class="brand-mark">R</span><span>mon <b>robooter</b></span></a>
-      <span class="connection-pill"><i id="status-dot"></i><span id="connection-label">Déconnecté</span></span>
-    </header>
-
-    <section class="intro" id="home">
-      <p class="eyebrow">VOTRE FAUTEUIL</p>
-      <h1>Bonjour<span class="accent">.</span></h1>
-      <p class="subhead">Un aperçu clair de votre E60 GT.</p>
+<main>
+  <header><div><span class="eyebrow">Mon Robooter</span><h1>E60 GT</h1></div>
+    <div id="badge" role="status">Hors ligne</div>
+  </header>
+  <section class="link">
+    <button id="connect" class="primary">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6l14 11-7 5V2l7 5L5 18"/></svg>
+      <span id="action">Connecter le fauteuil</span>
+    </button>
+    <p id="message" aria-live="polite">À l’arrêt, allume le fauteuil et ferme l’appli Robooter avant de le sélectionner.</p>
+  </section>
+  <div class="grid">
+    <section class="energy">
+      <div class="row"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="19" height="12" rx="3"/><path d="M23 10v4M5 10v4M9 10v4M13 10v4"/></svg>Batterie</h2><span id="charge">En attente</span></div>
+      <div class="soc"><span id="soc">—</span><small> %</small></div>
+      <div class="track"><div id="meter"></div></div>
+      <div class="pair">
+        <div>Restants estimés<strong id="left">— km</strong></div>
+        <div>À pleine charge<strong id="full">— km</strong></div>
+      </div>
+      <details id="rangeDetails">
+        <summary>Régler l’autonomie max.</summary>
+        <form id="rangeForm">
+          <label for="km">Distance habituelle à 100 % (km)</label>
+          <div class="row"><input id="km" type="number" inputmode="decimal" min="0.1" max="200" step="0.1" required><button>Enregistrer</button></div>
+          <p id="saved" role="status"></p>
+        </form>
+      </details>
+      <p id="estimate">Indique ton autonomie à pleine charge pour estimer les kilomètres restants.</p>
     </section>
-
-    <section class="device-card" aria-label="Connexion au fauteuil">
-      <div class="device-art" aria-hidden="true"><div class="wheel wheel-back"></div><div class="wheel wheel-front"></div><div class="seat"></div><div class="backrest"></div><div class="arm"></div><div class="base"></div></div>
-      <div class="device-copy"><span class="device-tag">ROBOOTER · E60 GT</span><h2 id="device-name">Votre fauteuil</h2><p id="device-state">Connectez-vous pour consulter ses informations.</p></div>
-      <button id="connect" class="primary"><span class="bt-icon">⌁</span> Connecter en Bluetooth</button>
-      <p id="ble-note" class="fineprint">Connexion BLE expérimentale · navigateur compatible requis</p>
+    <section class="card">
+      <div class="row"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a10 10 0 1 1 18 0H3zM12 15l5-7M5 12h1m6-7v1m6 6h1"/><circle cx="12" cy="15" r="1"/></svg>Vitesse</h2><span id="gearText">Niveau —</span></div>
+      <div class="speed"><span id="speed">—</span> <small>km/h</small></div>
+      <div id="gears" role="group" aria-label="Niveau de vitesse"></div>
+      <p id="guard">Les niveaux seront disponibles après vérification du fauteuil.</p>
+      <div class="pair stats">
+        <div>Trajet estimé<strong id="trip">— km</strong></div>
+        <div>Pointe mesurée<strong id="peak">— km/h</strong></div>
+      </div>
+      <p>Depuis la connexion, uniquement pendant la réception des mesures.</p>
     </section>
-
-    <section class="section-heading"><div><p class="eyebrow">EN UN COUP D’ŒIL</p><h2>État du fauteuil</h2></div><span class="live-label"><i></i> <span id="data-state">En attente</span></span></section>
-    <section class="metrics" aria-label="Informations du fauteuil">
-      <article class="metric"><div class="metric-icon battery-icon">▰</div><p>Batterie</p><strong id="battery">—<small>%</small></strong><div class="meter"><span id="battery-meter"></span></div></article>
-      <article class="metric"><div class="metric-icon distance-icon">↗</div><p>Autonomie estimée</p><strong id="range">—<small> km</small></strong><span class="metric-hint">Donnée du fauteuil</span></article>
-      <article class="metric"><div class="metric-icon speed-icon">⌁</div><p>Vitesse max.</p><strong id="speed">—<small> km/h</small></strong><span class="metric-hint">Réglage actuel</span></article>
-    </section>
-
-    <section class="settings-card">
-      <div class="section-heading compact"><div><p class="eyebrow">PERSONNALISATION</p><h2>Réglages de conduite</h2></div><span class="lock-icon">⌑</span></div>
-      <div class="setting-row"><div><strong>Vitesse maximale</strong><p>Limite de vitesse du fauteuil</p></div><span class="setting-value" id="speed-setting">— km/h</span></div>
-      <div class="setting-row"><div><strong>Profil de conduite</strong><p>Mode enregistré sur le fauteuil</p></div><span class="setting-value" id="profile-setting">—</span></div>
-      <div class="pending-note"><span>i</span><p>Les réglages s’activeront après identification des commandes Bluetooth de votre version du fauteuil.</p></div>
-    </section>
-
-    <details class="tech-card"><summary>Diagnostic de connexion <span>+</span></summary><p class="tech-help">Ces informations nous aideront à identifier le service BLE utilisé par votre E60 GT.</p><div id="services" class="service-list"><span class="empty">Aucun fauteuil connecté.</span></div></details>
-    <footer><span>Interface compagnon en cours de préparation</span><span>Vos données restent sur cet appareil.</span></footer>
-  </main>
-  <div id="toast" role="status" aria-live="polite"></div>
-  <script src="app.js"></script>
-</body>
-</html>
+  </div>
+  <div class="row heading"><h2>Mon fauteuil</h2><button id="refresh" disabled>Relire les données</button></div>
+  <section class="card panels">
+    <details open><summary>État du fauteuil</summary><dl id="status"></dl></details>
+    <details><summary>Éclairage</summary><div id="lightControls"></div></details>
+    <details><summary>Son et langue</summary><div id="soundControls"></div></details>
+    <details><summary>Préférences du fauteuil</summary><div id="prefs"></div></details>
+    <details><summary>Paramètres de conduite</summary><dl id="drive"></dl>
+      <p>Valeurs du contrôleur en lecture seule. La limite moteur et le profil de conduite restent gérés par Robooter.</p>
+    </details>
+    <details><summary>Historique de batterie</summary>
+      <p>Charge au départ et à l’arrivée pour les cinq premiers trajets renvoyés par le fauteuil. Les données restent en mémoire jusqu’à la déconnexion.</p>
+      <button id="rides" disabled>Lire les trajets</button>
+      <p role="status" id="rideState"></p><dl id="rideList"></dl>
+    </details>
+    <details><summary>Informations techniques</summary><dl id="versions"></dl></details>
+  </section>
+  <p>Les réglages disponibles dépendent des réponses du fauteuil. Pour la télécommande, le verrouillage, les réglages moteur et les mises à jour, utilise <a href="https://robooter.us/pages/app-download" target="_blank" rel="noopener noreferrer">l’application Robooter</a>.</p>
+  <section class="card panels">
+    <details id="diagnostic"><summary>Diagnostic Bluetooth</summary>
+      <p>En cas de blocage, copie ce rapport. Il ne contient ni nom Bluetooth ni numéro de série.</p>
+      <textarea id="log" rows="9" readonly aria-label="Rapport Bluetooth"></textarea>
+      <button id="copy">Copier le diagnostic</button><p id="copied" role="status"></p>
+    </details>
+  </section>
+  <footer>Mon Robooter · v3 · Données locales</footer>
+</main>
+<div id="notice" role="status" hidden></div>
+<dialog id="dialog" aria-labelledby="question">
+  <h2 id="question">Confirmer le réglage</h2>
+  <p id="change"></p>
+  <p>Vérifie que c’est ton E60 GT, qu’il est à l’arrêt et que le joystick est au neutre. Contrôle le résultat sur le fauteuil avant de repartir.</p>
+  <div class="row"><button id="cancel" autofocus>Annuler</button><button id="confirm" class="primary">Confirmer</button></div>
+</dialog>
+</body></html>
